@@ -13,7 +13,7 @@ import base64
 import schemas
 from ai_engine import process_complaint_ai
 from auth import authenticate_user, DEMO_USERS
-from database import get_complaints_collection, ping
+from database import get_complaints_collection, ping, ensure_indexes, get_shard_status
 from models import complaint_defaults, doc_to_dict
 
 app = FastAPI(
@@ -87,7 +87,9 @@ def _serialize(doc) -> dict:
 def on_startup():
     try:
         ping()
-        print("✅ Connected to MongoDB Atlas successfully.")
+        print("✅ Connected to MongoDB successfully.")
+        ensure_indexes()
+        print("✅ Indexes ensured (shard key + query indexes).")
     except Exception as e:
         print(f"⚠️  MongoDB connection warning: {e}")
 
@@ -102,9 +104,15 @@ def health_check():
     return {
         "status": "ok",
         "service": "CivicMind AI SLA & Auth Engine",
-        "database": f"MongoDB Atlas ({mongo_status})",
+        "database": f"MongoDB ({mongo_status})",
         "timestamp": datetime.utcnow().isoformat(),
     }
+
+
+@app.get("/shard-status")
+def shard_status():
+    """Returns sharding info for the civicmind database (requires mongos connection)."""
+    return get_shard_status()
 
 
 # ─────────────────────────────────────────────
