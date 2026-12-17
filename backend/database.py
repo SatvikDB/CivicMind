@@ -23,8 +23,16 @@ DB_NAME = "civicmind"
 client = MongoClient(MONGO_URI, tlsCAFile=certifi.where())
 db = client[DB_NAME]
 
+
 def get_complaints_collection() -> Collection:
     return db["complaints"]
+
+
+def ensure_index():
+    """Create a unique index on the 'id' field for fast lookups."""
+    col = get_complaints_collection()
+    col.create_index("id", unique=True, name="idx_id_unique")
+
 
 def ping():
     """Quick connectivity check."""

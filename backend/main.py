@@ -13,7 +13,7 @@ import base64
 import schemas
 from ai_engine import process_complaint_ai
 from auth import authenticate_user, DEMO_USERS
-from database import get_complaints_collection, ping
+from database import get_complaints_collection, ping, ensure_index
 from models import complaint_defaults, doc_to_dict
 
 app = FastAPI(
@@ -88,6 +88,8 @@ def on_startup():
     try:
         ping()
         print("✅ Connected to MongoDB Atlas successfully.")
+        ensure_index()
+        print("✅ Index on 'id' field created/verified.")
     except Exception as e:
         print(f"⚠️  MongoDB connection warning: {e}")
 
@@ -151,7 +153,7 @@ async def upload_image(file: UploadFile = File(...)):
         "image_id": str(result.inserted_id),
         "filename": file.filename,
         "size_kb": round(len(raw) / 1024, 1),
-        "data_uri": data_uri,   # use this as resolution_photo value
+        "data_uri": data_uri,
     }
 
 
@@ -247,10 +249,10 @@ def get_complaints(
 
     if q:
         filt["$or"] = [
-            {"title": {"$regex": q, "$options": "i"}},
+            {"title":       {"$regex": q, "$options": "i"}},
             {"description": {"$regex": q, "$options": "i"}},
-            {"location": {"$regex": q, "$options": "i"}},
-            {"name": {"$regex": q, "$options": "i"}},
+            {"location":    {"$regex": q, "$options": "i"}},
+            {"name":        {"$regex": q, "$options": "i"}},
         ]
     if category and category != "All":
         filt["category"] = category

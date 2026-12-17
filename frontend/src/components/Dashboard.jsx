@@ -13,7 +13,7 @@ import {
   AreaChart, 
   Area 
 } from 'recharts';
-import { fetchDashboardAnalytics } from '../api';
+import { fetchDashboardAnalytics, fetchDashboardStats } from '../api';
 import SLACountdown from './SLACountdown';
 import { 
   ClipboardList, 
@@ -50,14 +50,22 @@ const PRIORITY_COLORS = {
 
 export default function Dashboard({ setActiveTab }) {
   const [data, setData] = useState(null);
+  const [stats, setStats] = useState(null);  // loads first, fast
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const loadDashboard = async () => {
     setLoading(true);
+    setStats(null);
+    setData(null);
     try {
-      const analytics = await fetchDashboardAnalytics();
-      setData(analytics);
+      // Fire both requests in parallel — stats arrives first (single $facet)
+      const [statsRes, analyticsRes] = await Promise.all([
+        fetchDashboardStats(),
+        fetchDashboardAnalytics(),
+      ]);
+      setStats(statsRes);
+      setData(analyticsRes);
       setError('');
     } catch (err) {
       console.error(err);
@@ -71,16 +79,16 @@ export default function Dashboard({ setActiveTab }) {
     loadDashboard();
   }, []);
 
-  if (loading) {
+  if (loading && !stats) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] space-y-4">
         <RefreshCw className="w-8 h-8 text-indigo-500 animate-spin" />
-        <p className="text-gray-400 light:text-slate-600 text-sm font-medium">Calculating SLA Timers & Municipal Analytics...</p>
+        <p className="text-gray-400 light:text-slate-600 text-sm font-medium">Loading Dashboard...</p>
       </div>
     );
   }
 
-  if (error || !data) {
+  if (error && !stats) {
     return (
       <div className="glass-panel p-8 rounded-2xl text-center space-y-4 max-w-xl mx-auto border border-red-500/30">
         <AlertOctagon className="w-12 h-12 text-red-500 mx-auto" />
@@ -96,7 +104,9 @@ export default function Dashboard({ setActiveTab }) {
     );
   }
 
-  const { stats, category_distribution, priority_distribution, complaint_trends, smart_insights, needs_immediate_attention } = data;
+  // Use stats from either the dedicated stats call or the analytics response
+  const s = stats || data?.stats;
+  const { category_distribution, priority_distribution, complaint_trends, smart_insights, needs_immediate_attention } = data || {};
 
   return (
     <div className="space-y-8 pb-12">
@@ -123,21 +133,21 @@ export default function Dashboard({ setActiveTab }) {
         {/* Total Complaints */}
         <div className="glass-card p-5 rounded-2xl border-l-4 border-indigo-500">
           <p className="text-xs font-semibold text-gray-400 light:text-slate-500 uppercase tracking-wider">Total Incidents</p>
-          <p className="text-2xl font-extrabold text-white light:text-slate-900 mt-1">{stats.total_complaints}</p>
+          <p className="text-2xl font-extrabold text-white light:text-slate-900 mt-1">{s.total_complaints}</p>
           <p className="text-[10px] text-gray-400 light:text-slate-500 mt-2">All ward submissions</p>
         </div>
 
         {/* Active SLA Timers */}
         <div className="glass-card p-5 rounded-2xl border-l-4 border-cyan-500">
           <p className="text-xs font-semibold text-cyan-400 light:text-cyan-600 uppercase tracking-wider">Active SLA Timers</p>
-          <p className="text-2xl font-extrabold text-cyan-300 light:text-cyan-700 mt-1">{stats.active_sla_timers}</p>
+          <p className="text-2xl font-extrabold text-cyan-300 light:text-cyan-700 mt-1">{s.active_sla_timers}</p>
           <p className="text-[10px] text-cyan-200 light:text-cyan-600 mt-2">Within 48h deadline</p>
         </div>
 
         {/* Overdue SLA Complaints */}
         <div className="glass-card p-5 rounded-2xl border-l-4 border-red-500 bg-red-950/20 light:bg-red-50/50">
           <p className="text-xs font-semibold text-red-400 light:text-red-600 uppercase tracking-wider">SLA Overdue</p>
-          <p className="text-2xl font-extrabold text-red-400 light:text-red-600 mt-1">{stats.overdue_count}</p>
+          <p className="text-2xl font-extrabold text-red-400 light:text-red-600 mt-1">{s.overdue_count}</p>
           <p className="text-[10px] text-red-300 light:text-red-600 mt-2 font-bold flex items-center gap-1">
             <AlertTriangle className="w-3 h-3 text-red-500" /> Breached 48h SLA
           </p>
@@ -146,7 +156,7 @@ export default function Dashboard({ setActiveTab }) {
         {/* Escalated Complaints */}
         <div className="glass-card p-5 rounded-2xl border-l-4 border-amber-500 bg-amber-950/20 light:bg-amber-50/50">
           <p className="text-xs font-semibold text-amber-400 light:text-amber-600 uppercase tracking-wider">Escalated Tickets</p>
-          <p className="text-2xl font-extrabold text-amber-400 light:text-amber-600 mt-1">{stats.escalated_count}</p>
+          <p className="text-2xl font-extrabold text-amber-400 light:text-amber-600 mt-1">{s.escalated_count}</p>
           <p className="text-[10px] text-amber-300 light:text-amber-600 mt-2 flex items-center gap-1">
             <ShieldAlert className="w-3 h-3 text-amber-500" /> L2/L3 Officer Review
           </p>
@@ -155,14 +165,14 @@ export default function Dashboard({ setActiveTab }) {
         {/* Resolution Rate */}
         <div className="glass-card p-5 rounded-2xl border-l-4 border-emerald-500">
           <p className="text-xs font-semibold text-emerald-400 light:text-emerald-600 uppercase tracking-wider">Resolution Rate</p>
-          <p className="text-2xl font-extrabold text-emerald-400 light:text-emerald-600 mt-1">{stats.resolution_rate}%</p>
-          <p className="text-[10px] text-emerald-300 light:text-emerald-600 mt-2">{stats.resolved_count} issues resolved</p>
+          <p className="text-2xl font-extrabold text-emerald-400 light:text-emerald-600 mt-1">{s.resolution_rate}%</p>
+          <p className="text-[10px] text-emerald-300 light:text-emerald-600 mt-2">{s.resolved_count} issues resolved</p>
         </div>
 
         {/* Avg Resolution Time */}
         <div className="glass-card p-5 rounded-2xl border-l-4 border-purple-500">
           <p className="text-xs font-semibold text-purple-400 light:text-purple-600 uppercase tracking-wider">Avg Repair Time</p>
-          <p className="text-2xl font-extrabold text-purple-300 light:text-purple-700 mt-1">{stats.avg_resolution_hours}<span className="text-xs text-gray-400 light:text-slate-500 font-normal"> hrs</span></p>
+          <p className="text-2xl font-extrabold text-purple-300 light:text-purple-700 mt-1">{s.avg_resolution_hours}<span className="text-xs text-gray-400 light:text-slate-500 font-normal"> hrs</span></p>
           <p className="text-[10px] text-purple-200 light:text-purple-600 mt-2">Speed to resolution</p>
         </div>
 
@@ -255,7 +265,18 @@ export default function Dashboard({ setActiveTab }) {
 
       {/* CHARTS GRID */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
+        {!data ? (
+          // Charts still loading — show skeleton placeholders
+          [1,2,3].map(i => (
+            <div key={i} className="glass-panel p-6 rounded-2xl border border-gray-800 h-80 flex items-center justify-center">
+              <div className="flex flex-col items-center gap-3 text-gray-500">
+                <RefreshCw className="w-6 h-6 animate-spin text-indigo-500" />
+                <p className="text-xs">Loading chart...</p>
+              </div>
+            </div>
+          ))
+        ) : (
+          <>
         {/* Category Distribution Pie Chart */}
         <div className="glass-panel p-6 rounded-2xl border border-gray-800 light:border-slate-200 flex flex-col justify-between">
           <div>
@@ -352,6 +373,8 @@ export default function Dashboard({ setActiveTab }) {
           </div>
         </div>
 
+        </>
+        )}
       </div>
 
     </div>
